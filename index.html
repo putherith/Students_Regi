@@ -10787,11 +10787,13 @@
         return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value || "");
     }
 
+    // Class lists follow the school form: alphabetical by Khmer name (student code only breaks ties),
+    // so students who change class appear in their alphabetical place, not first.
     function sortedRosterStudents(group) {
         return [...group.students].sort((a, b) =>
             (group.key.startsWith("grade:") ? compareKhmer(a.className || "", b.className || "", { numeric:true }) : 0) ||
-            compareKhmer(studentVisibleId(a) || "", studentVisibleId(b) || "", { numeric:true }) ||
-            compareKhmer(studentFullName(a), studentFullName(b)));
+            compareKhmer(studentFullName(a), studentFullName(b)) ||
+            compareKhmer(studentVisibleId(a) || "", studentVisibleId(b) || "", { numeric:true }));
     }
 
     function classRosterDocumentHtml(group, previewOnly=false) {
