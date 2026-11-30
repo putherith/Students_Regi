@@ -5399,7 +5399,7 @@
             <strong>វិទ្យាល័យសុខអានព្រៃមេលង</strong>
             <span>ប្រព័ន្ធរដ្ឋបាល និងគ្រប់គ្រងព័ត៌មានសិស្ស</span>
         </div>
-        <span class="footer-version">កំណែ 2.1.87</span>
+        <span class="footer-version">កំណែ 2.1.88</span>
     </footer>
 
 </main><!-- end .app -->
@@ -10765,6 +10765,15 @@
             a.key === "grade:unknown" ? 1 : b.key === "grade:unknown" ? -1 : Number(a.key.slice(6)) - Number(b.key.slice(6)));
     }
 
+    // Grade-level lists print each class of the grade separately: its own pages, total and signatures.
+    function classGroupsOfGrades(gradeGroups) {
+        const keys = new Set(gradeGroups.map(group => group.key));
+        return classReportGroups().filter(group => {
+            const grade = classGrade(group.name);
+            return keys.has(grade ? `grade:${grade}` : "grade:unknown");
+        });
+    }
+
     function selectedClassReport(groups=reportMode === "grade" ? gradeReportGroups() : classReportGroups()) {
         const selected = els.classReportSelect?.value || "";
         const group = groups.find(item => item.key === selected);
@@ -10845,10 +10854,12 @@
 
     function classReportRosterHtml(group) {
         if (!group) return "";
-        const byGrade = group.key.startsWith("grade:");
-        const title = byGrade ? `តាមកម្រិត${group.name}` : `ថ្នាក់ ${group.name}`;
-        const pageCount = Math.ceil(group.students.length / ROSTER_FIRST_PAGE_ROWS);
-        return `<h3>បញ្ជីឈ្មោះសិស្ស${esc(title)}</h3>${byGrade && pageCount > 1 ? `<p class="class-report-hint">បង្ហាញទំព័រទី ១ ក្នុងចំណោម ${pageCount} ទំព័រ។ បោះពុម្ព ឬទាញចេញ ដើម្បីបានបញ្ជីពេញ។</p>` : ""}<div class="roster-preview">${classRosterDocumentHtml(group, byGrade)}</div>`;
+        if (group.key.startsWith("grade:")) {
+            const classes = classGroupsOfGrades([group]);
+            const first = classes[0];
+            return `<h3>បញ្ជីឈ្មោះសិស្សតាមកម្រិត${esc(group.name)}</h3><p class="class-report-hint">បោះពុម្ព ឬទាញចេញ ដាច់ពីគ្នាមួយថ្នាក់ៗ (${toKhmerDigits(classes.length)} ថ្នាក់)។${first ? ` បង្ហាញថ្នាក់ ${esc(first.name)} ជាគំរូ។` : ""}</p>${first ? `<div class="roster-preview">${classRosterDocumentHtml(first)}</div>` : ""}`;
+        }
+        return `<h3>បញ្ជីឈ្មោះសិស្សថ្នាក់ ${esc(group.name)}</h3><div class="roster-preview">${classRosterDocumentHtml(group)}</div>`;
     }
 
     function fitRosterText(root) {
@@ -11027,7 +11038,7 @@
         if (reportMode !== "grade") return;
         const { selected, rows } = selectedClassReport();
         const groups = selected ? [selected] : rows;
-        printAdminRosters(groups, selected
+        printAdminRosters(classGroupsOfGrades(groups), selected
             ? `បញ្ជីឈ្មោះសិស្សតាមកម្រិត${selected.name}`
             : "បញ្ជីឈ្មោះសិស្សតាមកម្រិតថ្នាក់");
     }
@@ -11096,7 +11107,7 @@
         const { selected, rows } = selectedClassReport();
         const groups = selected ? [selected] : rows;
         if (!groups.length) return;
-        downloadClassRosterExcel(groups);
+        downloadClassRosterExcel(classGroupsOfGrades(groups), rosterDownloadName(groups, "xlsx"));
     }
 
     function rosterDownloadName(groups, extension) {
@@ -11112,6 +11123,7 @@
         const { selected, rows } = selectedClassReport();
         if (!rows.length) return;
         const groups = selected ? [selected] : rows;
+        const printGroups = reportMode === "grade" ? classGroupsOfGrades(groups) : groups;
         const title = reportMode === "grade"
             ? selected ? `បញ្ជីឈ្មោះសិស្សតាមកម្រិត${selected.name}` : "បញ្ជីឈ្មោះសិស្សតាមកម្រិតថ្នាក់"
             : selected ? `បញ្ជីឈ្មោះសិស្សថ្នាក់ ${selected.name}` : "បញ្ជីឈ្មោះសិស្សតាមថ្នាក់";
@@ -11119,7 +11131,7 @@
         const closeScript = "</scr" + "ipt>";
         const html = `<!doctype html><html lang="km"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
             ${classRosterPrintCss()}<style>body{margin:0}.roster-toolbar{display:flex;justify-content:center;padding:12px;background:#e7ebf1}.roster-toolbar button{padding:8px 18px;font:inherit;cursor:pointer}@media print{.roster-toolbar{display:none}}</style></head>
-            <body><div class="roster-toolbar"><button type="button" onclick="window.print()">បោះពុម្ព / Save as PDF</button></div>${groups.map(group => classRosterDocumentHtml(group)).join("")}
+            <body><div class="roster-toolbar"><button type="button" onclick="window.print()">បោះពុម្ព / Save as PDF</button></div>${printGroups.map(group => classRosterDocumentHtml(group)).join("")}
             ${openScript}${fitRosterText.toString()};function fitAll(){fitRosterText(document)};document.fonts.ready.then(fitAll);window.addEventListener("resize",fitAll);${closeScript}</body></html>`;
         const url = URL.createObjectURL(new Blob([html], { type:"text/html;charset=utf-8" }));
         const link = document.createElement("a");
@@ -11129,7 +11141,7 @@
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
-        showToast(`ទាញទម្រង់ A4 ${groups.length} ${reportMode === "grade" ? "កម្រិតថ្នាក់" : "ថ្នាក់"}រួច`, "success");
+        showToast(`ទាញទម្រង់ A4 ${printGroups.length} ថ្នាក់រួច`, "success");
     }
 
     const detailedExcelColumns = [
@@ -11188,7 +11200,7 @@
         return `សរុប ${students.length} នាក់ · ប្រុស ${male} · ស្រី ${female}`;
     }
 
-    function downloadClassRosterExcel(groups) {
+    function downloadClassRosterExcel(groups, filename=rosterDownloadName(groups, "xlsx")) {
         if (!window.StudentExport?.styledWorkbook) {
             showToast("មុខងារ Excel មិនទាន់ផ្ទុក។ សូម Refresh ហើយសាកម្ដងទៀត។", "error");
             return;
@@ -11209,7 +11221,7 @@
             };
         });
         const blob = window.StudentExport.styledWorkbook({ title:byGrade ? "បញ្ជីឈ្មោះសិស្សតាមកម្រិតថ្នាក់" : "បញ្ជីឈ្មោះសិស្សតាមថ្នាក់", sheets });
-        downloadWorkbookFile(blob, rosterDownloadName(groups, "xlsx"));
+        downloadWorkbookFile(blob, filename);
         showToast(`ទាញ Excel ${groups.length} ${byGrade ? "កម្រិតថ្នាក់" : "ថ្នាក់"}រួច · តាមទម្រង់បញ្ជីសាលា`, "success");
     }
 
