@@ -93,7 +93,34 @@ assert.equal(sheet.footer.total, 42);
 assert.match(sheet.footer.dateLine, /^ធ្វើនៅព្រៃមេលង, ថ្ងៃទី /);
 assert.match(context.__name, /\.xlsx$/);
 
+// Printing a grade gives one separate list per class (own pages, total and class-teacher signature).
+const fnSource = name => {
+    const at = html.indexOf(`    function ${name}(`);
+    assert.ok(at >= 0, `${name} exists`);
+    return html.slice(at, html.indexOf('\n    }\n', at) + 7);
+};
+const reportSource = html.slice(html.indexOf('    function classReportGroups() {'), html.indexOf('    function classReportTableHtml('));
+vm.runInContext(reportSource + fnSource('printGradeRoster') + fnSource('downloadGradeRoster'), context);
+context.classGrade = name => { const match = String(name).match(/^(1[0-2]|[7-9])(?=\D|$)/); return match ? Number(match[1]) : null; };
+const person = (name, className, gender) => ({ studentCode:`9022112${name.length}`, name, gender, dob:'2009-01-01', className, guardianName:'', contact:'' });
+context.allStudents = [person('ក ក', '12A', 'ស្រី'), person('ខ ខ', '12B', 'ប្រុស'), person('គ គ', '12A', 'ប្រុស'), person('ឃ ឃ', '11A', 'ស្រី')];
+context.reportMode = 'grade';
+context.els = { classReportSelect:{ value:'grade:12' } };
+let printed;
+context.printWindow = (title, content) => { printed = { title, content }; };
+context.printGradeRoster();
+assert.equal(printed.title, 'បញ្ជីឈ្មោះសិស្សតាមកម្រិតថ្នាក់ទី 12');
+assert.equal((printed.content.match(/class="sl-page"/g) || []).length, 2, 'grade 12 prints 12A and 12B as two separate lists');
+assert.match(printed.content, /ថ្នាក់ទី 12A · ឆ្នាំសិក្សា[\s\S]*ថ្នាក់ទី 12B · ឆ្នាំសិក្សា/);
+assert.doesNotMatch(printed.content, /<th>ថ្នាក់<\/th>/, 'no combined class column');
+assert.equal((printed.content.match(/<div>គ្រូបន្ទុកថ្នាក់<\/div>/g) || []).length, 2, 'each class has its own class-teacher signature');
+assert.doesNotMatch(printed.content, /11A/, 'other grades are not included');
+context.downloadGradeRoster();
+assert.deepEqual(Array.from(workbookSpec.sheets, sheet => sheet.name), ['12A', '12B'], 'Excel: one sheet per class');
+assert.equal(context.__name, 'student-roster-grade-12-2026.xlsx');
+
 let downloadedBlob;
+context.reportMode = 'class';
 context.selectedClassReport = () => ({ selected:makeGroup(42), rows:[makeGroup(42)] });
 context.reportMode = 'class';
 context.URL = { createObjectURL:blob => { downloadedBlob = blob; return 'blob:test'; }, revokeObjectURL:() => {} };
