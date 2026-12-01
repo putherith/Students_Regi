@@ -5401,7 +5401,7 @@
             <strong>វិទ្យាល័យសុខអានព្រៃមេលង</strong>
             <span>ប្រព័ន្ធរដ្ឋបាល និងគ្រប់គ្រងព័ត៌មានសិស្ស</span>
         </div>
-        <span class="footer-version">កំណែ 2.1.89</span>
+        <span class="footer-version">កំណែ 2.1.90</span>
     </footer>
 
 </main><!-- end .app -->
@@ -11245,14 +11245,29 @@
         const sorted = [...students].map(normalizeStudentIdentity).sort((a, b) =>
             compareKhmer(a.className || "", b.className || "", { numeric:true }) ||
             compareKhmer(studentFullName(a), studentFullName(b)));
+        // SIS has one template per level: grades 7–9 and 10–12 go to separate files.
+        const sis = window.StudentSisExport;
+        const byLevel = { lower:sorted.filter(s => sis.levelOf(s) === "lower"), upper:sorted.filter(s => sis.levelOf(s) === "upper") };
+        const noGrade = sorted.length - byLevel.lower.length - byLevel.upper.length;
+        if (!byLevel.lower.length && !byLevel.upper.length) { showToast("សិស្សដែលបានជ្រើសមិនទាន់មានថ្នាក់ (៧–១២) សម្រាប់ SIS", "warning"); return; }
         els.downloadSisBtn.disabled = true;
         try {
-            const { blob, missing } = await window.StudentSisExport.buildWorkbook(sorted, {
-                studentType:"សិស្សពេញម៉ោង", fullName:studentFullName
-            });
-            downloadWorkbookFile(blob, `SIS-Student-${new Date().toISOString().slice(0, 10)}.xlsx`);
-            const gaps = new Set(missing.map(item => item.index)).size;
-            showToast(`ទាញ Excel សម្រាប់ SIS ${sorted.length} នាក់រួច${gaps ? ` · ${gaps} នាក់ខ្វះព័ត៌មានចាំបាច់ (ពណ៌ក្រហម) សូមពិនិត្យមុនបញ្ចូល SIS` : ""}`, gaps ? "warning" : "success");
+            const notes = [];
+            let gaps = 0;
+            for (const level of ["lower", "upper"]) {
+                if (!byLevel[level].length) continue;
+                const { blob, missing, unknownClasses } = await sis.buildWorkbook(byLevel[level], {
+                    level, studentType:"សិស្សពេញម៉ោង", fullName:studentFullName
+                });
+                downloadWorkbookFile(blob, `SIS-Student-grade${sis.TEMPLATES[level].label}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+                notes.push(`ថ្នាក់ទី${toKhmerDigits(sis.TEMPLATES[level].label)} ${toKhmerDigits(byLevel[level].length)} នាក់`);
+                gaps += new Set(missing.map(item => item.index)).size;
+                if (unknownClasses.length) notes.push(`SIS មិនទាន់មានថ្នាក់ ${unknownClasses.join(", ")}`);
+            }
+            if (noGrade) notes.push(`${toKhmerDigits(noGrade)} នាក់គ្មានថ្នាក់ មិនបានដាក់`);
+            if (gaps) notes.push(`${toKhmerDigits(gaps)} នាក់ខ្វះព័ត៌មានចាំបាច់ (ពណ៌ក្រហម)`);
+            const warn = gaps || noGrade || notes.some(note => note.startsWith("SIS មិនទាន់"));
+            showToast(`ទាញ Excel សម្រាប់ SIS រួច · ${notes.join(" · ")}`, warn ? "warning" : "success");
         } catch (error) {
             console.error("SIS export failed:", error);
             showToast(`ទាញ Excel សម្រាប់ SIS មិនបាន៖ ${error.message || error}`, "error");

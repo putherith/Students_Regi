@@ -1,11 +1,15 @@
-/* SIS export: fills the ministry SIS student template (assets/sis-student-template.xlsx)
+/* SIS export: fills the ministry SIS student templates (grade 7–9 and grade 10–12)
    in place, so its dropdown lists, required-column colours, comments and list sheets stay
    exactly as SIS made them. Rows start at 5 on the «សិស្ស» sheet; every value is written
    as text, matching the template's text-formatted cells. Read-only for student data. */
 (function () {
     "use strict";
 
-    const TEMPLATE_URL = "./assets/sis-student-template.xlsx";
+    // SIS gives one template per school level; their grade/class lists differ.
+    const TEMPLATES = Object.freeze({
+        lower:{ url:"./assets/sis-template-grade7-9.xlsx", label:"7-9" },
+        upper:{ url:"./assets/sis-template-grade10-12.xlsx", label:"10-12" }
+    });
     const FIRST_ROW = 5;
     const COLUMNS = 62; // A … BJ
     const encoder = new TextEncoder();
@@ -117,7 +121,8 @@
             return out.slice(1); // header row
         }
         const provinces = (await grouped("ក្រុង", "B")).map(([, name]) => name);
-        return { provinces, districts:await grouped("ស្រុក", "C"), communes:await grouped("ឃុំ", "C") };
+        return { provinces, districts:await grouped("ស្រុក", "C"), communes:await grouped("ឃុំ", "C"),
+            classes:(await grouped("ថ្នាក់", "C")).map(([, name]) => name) };
     }
 
     /* Map an app address to the template's exact names; anything not found is left blank. */
@@ -209,9 +214,14 @@
         return row;
     }
 
-    /* Build the filled workbook. Returns { blob, rows, missing } where missing lists required gaps. */
+    /* "lower" for grades 7–9, "upper" for 10–12, null when the class has no grade. */
+    const levelOf = student => { const grade = gradeOf(student.className); return grade ? (grade <= 9 ? "lower" : "upper") : null; };
+
+    /* Build the filled workbook. Returns { blob, rows, missing, unknownClasses }: missing lists required
+       gaps; unknownClasses lists classes that the template's SIS class list does not contain. */
     async function buildWorkbook(students, options = {}, templateBuffer = null) {
-        const buffer = templateBuffer || await (await fetch(TEMPLATE_URL, { cache:"no-cache" })).arrayBuffer();
+        const level = options.level || "lower";
+        const buffer = templateBuffer || await (await fetch(TEMPLATES[level].url, { cache:"no-cache" })).arrayBuffer();
         const entries = readZip(buffer);
         const lists = await readLists(entries);
         const rows = students.map((student, index) => studentRow(student, index, lists, options));
@@ -220,11 +230,13 @@
         rows.forEach((row, i) => Object.entries(required).forEach(([col, label]) => { if (!row[col]) missing.push({ index:i, label }); }));
         const sheetEntry = entries.find(e => e.name === "xl/worksheets/sheet1.xml");
         if (!sheetEntry) throw new Error("The SIS template has no student sheet");
+        const known = new Set(lists.classes.map(norm));
+        const unknownClasses = [...new Set(students.map(s => String(s.className || "").trim()).filter(c => c && known.size && !known.has(norm(c))))];
         const filled = encoder.encode(fillSheet(await entryText(sheetEntry), rows));
         const compressed = await deflate(filled);
         const updated = entries.map(e => e === sheetEntry ? { ...e, method:8, crc:crc32(filled), size:filled.length, compressed } : e);
-        return { blob:writeZip(updated), rows, missing };
+        return { blob:writeZip(updated), rows, missing, unknownClasses };
     }
 
-    window.StudentSisExport = Object.freeze({ buildWorkbook, studentRow, matchAddress, readLists, readZip, TEMPLATE_URL });
+    window.StudentSisExport = Object.freeze({ buildWorkbook, studentRow, matchAddress, readLists, readZip, levelOf, TEMPLATES });
 })();

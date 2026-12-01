@@ -9,8 +9,9 @@ const context = vm.createContext({ window:{}, TextEncoder, TextDecoder, Blob, Re
     Uint8Array, Uint32Array, DataView, Number, String, Math, Date, Map, Set, RegExp, Error, JSON, Array, Object, Promise, console });
 vm.runInContext(fs.readFileSync(path.join(root, 'assets', 'sis-export.js'), 'utf8'), context);
 const sis = context.window.StudentSisExport;
-const templateBytes = fs.readFileSync(path.join(root, 'assets', 'sis-student-template.xlsx'));
-const template = templateBytes.buffer.slice(templateBytes.byteOffset, templateBytes.byteOffset + templateBytes.byteLength);
+const readTemplate = name => { const b = fs.readFileSync(path.join(root, 'assets', name)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+const template = readTemplate('sis-template-grade7-9.xlsx');
+const upperTemplate = readTemplate('sis-template-grade10-12.xlsx');
 
 const students = [
     { studentCode:'9022607001', studentSurname:'សុខ', studentGivenName:'ដារ៉ា', studentName:'សុខ ដារ៉ា', studentLatinName:'Sok Dara',
@@ -25,7 +26,7 @@ const students = [
 ];
 
 (async () => {
-    const { blob, rows, missing } = await sis.buildWorkbook(students, { studentType:'សិស្សពេញម៉ោង', fullName:s => s.studentName }, template);
+    const { blob, rows, missing, unknownClasses } = await sis.buildWorkbook(students, { studentType:'សិស្សពេញម៉ោង', fullName:s => s.studentName }, template);
     const out = Buffer.from(await blob.arrayBuffer());
     if (process.env.SAVE_SIS) fs.writeFileSync(process.env.SAVE_SIS, out);
     const before = sis.readZip(template), after = sis.readZip(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength));
@@ -63,5 +64,23 @@ const students = [
     assert.equal((sheet.match(/<row r="5"/g) || []).length, 1, 'no duplicated rows');
     assert.match(sheet, /<c r="A8" s="20"\/>/, 'untouched rows stay as in the template');
     assert.equal(rows.length, 3);
-    console.log('SIS export: template filled in place (dropdowns, lists and notes unchanged), addresses matched to the SIS lists');
+    assert.deepEqual(Array.from(unknownClasses), ['12A'], 'the 7–9 template has no 12A');
+
+    // Grades 10–12 use the second template; classes SIS does not list yet (12F) are reported.
+    assert.equal(sis.levelOf({ className:'8B' }), 'lower');
+    assert.equal(sis.levelOf({ className:'12F' }), 'upper');
+    assert.equal(sis.levelOf({ className:'' }), null);
+    const upper = await sis.buildWorkbook([
+        { studentSurname:'ក', studentGivenName:'ខ', gender:'ស្រី', dob:'2008-01-01', className:'12A', createdAt:'2026-10-01T00:00:00Z' },
+        { studentSurname:'គ', studentGivenName:'ឃ', gender:'ប្រុស', dob:'2008-01-01', className:'12F', createdAt:'2026-10-01T00:00:00Z' }
+    ], { level:'upper' }, upperTemplate);
+    assert.deepEqual(Array.from(upper.unknownClasses), ['12F'], 'SIS 10–12 template has 12A–12E only');
+    assert.equal(upper.rows[0][5], 'ថ្នាក់ទី១២');
+    assert.equal(upper.missing.length, 0);
+    const upperZip = sis.readZip(Buffer.from(await upper.blob.arrayBuffer()).buffer);
+    const classSheet = upperZip.find(e => e.name === 'xl/worksheets/sheet3.xml');
+    const originalClassSheet = sis.readZip(upperTemplate).find(e => e.name === 'xl/worksheets/sheet3.xml');
+    assert.ok(Buffer.from(classSheet.compressed).equals(Buffer.from(originalClassSheet.compressed)), '10–12 class list kept as SIS made it');
+    assert.equal(sis.TEMPLATES.upper.url, './assets/sis-template-grade10-12.xlsx');
+    console.log('SIS export: grade 7–9 and 10–12 templates filled in place (dropdowns, lists and notes unchanged), addresses matched, missing SIS classes reported');
 })().catch(error => { console.error(error); process.exitCode = 1; });
