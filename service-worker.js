@@ -1,4 +1,4 @@
-const CACHE_NAME = "students-registration-web-v2.1.90-sis-two-levels";
+const CACHE_NAME = "students-registration-web-v2.1.91-geip-export";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,8 @@ const APP_SHELL = [
   "./assets/sis-export.js",
   "./assets/sis-template-grade7-9.xlsx",
   "./assets/sis-template-grade10-12.xlsx",
+  "./assets/geip-export.js",
+  "./assets/geip-template.xlsx",
   "./assets/monthly-attendance.js",
   "./assets/simple-class-roster.js",
   "./assets/student-admin-health.js"

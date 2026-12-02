@@ -133,34 +133,58 @@
         return [p, d, c];
     }
 
-    /* ---------- fill «សិស្ស» rows 5+ ---------- */
-    // The sheet is ~6.7 MB: split it into rows once, edit only the rows being filled, join once.
-    function fillSheet(sheetXml, rows) {
+    /* ---------- fill a template sheet from a given row ---------- */
+    const columnIndex = letters => [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    // Big sheets (SIS ~6.7 MB, GEIP ~21 MB): split into rows once, edit only the rows being filled, join once.
+    // Empty template cells keep their style; a missing cell is inserted in column order (Excel requires it);
+    // cells that already hold a value or formula are never overwritten. numeric: column indexes written as numbers.
+    function fillSheet(sheetXml, rows, { firstRow = FIRST_ROW, columns = COLUMNS, defaultStyle = ' s="20"', numeric = new Set(), styleRow = null } = {}) {
         const open = sheetXml.indexOf("<sheetData>"), close = sheetXml.indexOf("</sheetData>");
-        if (open < 0 || close < open) throw new Error("The SIS template sheet has no data area");
+        if (open < 0 || close < open) throw new Error("The template sheet has no data area");
         const parts = sheetXml.slice(open + 11, close).split(/(?=<row\b)/);
         const indexByRow = new Map();
         parts.forEach((part, i) => { const m = part.match(/^<row\b[^>]*\br="(\d+)"/); if (m) indexByRow.set(Number(m[1]), i); });
-        const cellXml = (ref, value, style) => `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
+        // Inserted cells copy the formatting of the same column in styleRow (e.g. the first data row).
+        const columnStyle = new Map();
+        if (styleRow && indexByRow.has(styleRow)) {
+            for (const m of parts[indexByRow.get(styleRow)].matchAll(/<c r="([A-Z]+)\d+"((?:\s+s="\d+")?)/g)) columnStyle.set(columnIndex(m[1]), m[2]);
+        }
+        const styleOf = col => columnStyle.has(col) ? columnStyle.get(col) : defaultStyle;
+        const cellXml = (ref, value, style, col) => numeric.has(col) && /^-?\d+(\.\d+)?$/.test(value)
+            ? `<c r="${ref}"${style}><v>${value}</v></c>`
+            : `<c r="${ref}"${style} t="inlineStr"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
         rows.forEach((values, index) => {
-            const r = FIRST_ROW + index;
-            const cells = values.slice(0, COLUMNS).map((value, col) => ({ ref:`${columnName(col)}${r}`, value:String(value ?? "") }));
+            const r = firstRow + index;
+            const cells = values.slice(0, columns).map((value, col) => ({ col, ref:`${columnName(col)}${r}`, value:String(value ?? "") }));
             const at = indexByRow.get(r);
-            if (at === undefined) {   // beyond the template's prepared rows (over 5,000 students)
-                parts.push(`<row r="${r}">${cells.map(({ ref, value }) => value ? cellXml(ref, value, ' s="20"') : `<c r="${ref}" s="20"/>`).join("")}</row>`);
+            if (at === undefined) {   // beyond the template's prepared rows
+                parts.push(`<row r="${r}">${cells.filter(c => c.value).map(({ ref, value, col }) => cellXml(ref, value, styleOf(col), col)).join("")}</row>`);
                 return;
             }
-            let segment = parts[at];
-            for (const { ref, value } of cells) {
+            let segment = parts[at].replace(/^(<row\b[^>]*?)\s*\/>/, "$1></row>");
+            for (const { ref, value, col } of cells) {
                 if (!value) continue;
-                const pattern = new RegExp(`<c r="${ref}"((?:\\s+s="\\d+")?)\\s*/>`);
-                segment = pattern.test(segment)
-                    ? segment.replace(pattern, (_, style) => cellXml(ref, value, style))
-                    : segment.replace(/<\/row>\s*$/, cellXml(ref, value, ' s="20"') + "</row>");
+                const empty = new RegExp(`<c r="${ref}"((?:\\s+s="\\d+")?)\\s*/>`);
+                if (empty.test(segment)) { segment = segment.replace(empty, (_, style) => cellXml(ref, value, style, col)); continue; }
+                if (new RegExp(`<c r="${ref}"[\\s>]`).test(segment)) continue;   // holds a value or formula: keep it
+                const later = [...segment.matchAll(/<c r="([A-Z]+)\d+"/g)].find(m => columnIndex(m[1]) > col);
+                const insert = cellXml(ref, value, styleOf(col), col);
+                segment = later ? segment.slice(0, later.index) + insert + segment.slice(later.index)
+                    : segment.replace(/<\/row>\s*$/, insert + "</row>");
             }
             parts[at] = segment;
         });
         return sheetXml.slice(0, open + 11) + parts.join("") + sheetXml.slice(close);
+    }
+
+    /* Fill sheet1 of any template workbook and return the new .xlsx Blob (other parts kept byte-for-byte). */
+    async function fillWorkbook(buffer, rows, options = {}) {
+        const entries = readZip(buffer);
+        const sheetEntry = entries.find(e => e.name === (options.sheetPath || "xl/worksheets/sheet1.xml"));
+        if (!sheetEntry) throw new Error("The template has no data sheet");
+        const filled = encoder.encode(fillSheet(await entryText(sheetEntry), rows, options));
+        const compressed = await deflate(filled);
+        return writeZip(entries.map(e => e === sheetEntry ? { ...e, method:8, crc:crc32(filled), size:filled.length, compressed } : e));
     }
 
     const dmy = value => {
@@ -239,4 +263,6 @@
     }
 
     window.StudentSisExport = Object.freeze({ buildWorkbook, studentRow, matchAddress, readLists, readZip, levelOf, TEMPLATES });
+    // Shared .xlsx template filling, also used by the GEIP export.
+    window.XlsxTemplate = Object.freeze({ readZip, fillSheet, fillWorkbook, columnName });
 })();
