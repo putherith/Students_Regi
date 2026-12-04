@@ -25,6 +25,7 @@
 <script defer src="./assets/student-export.js"></script>
 <script defer src="./assets/sis-export.js"></script>
 <script defer src="./assets/geip-export.js"></script>
+<script defer src="./assets/class-stats.js"></script>
 <script defer src="./assets/monthly-attendance.js"></script>
 <script defer src="./assets/simple-class-roster.js"></script>
 <script defer src="./assets/student-admin-health.js"></script>
@@ -4822,6 +4823,7 @@
                     <select id="class-report-select"><option value="">ថ្នាក់ទាំងអស់</option></select>
                 </label>
                 <button id="print-class-report-btn" class="btn btn-secondary" type="button"><ion-icon name="print-outline" aria-hidden="true"></ion-icon> បោះពុម្ពរបាយការណ៍</button>
+                <button id="print-class-stats-btn" class="btn btn-secondary" type="button" title="តារាងស្ថិតិសិស្សតាមថ្នាក់ (សរុប/ស្រី) នៅដើមឆ្នាំសិក្សា · A4 ផ្ដេក"><ion-icon name="stats-chart-outline" aria-hidden="true"></ion-icon> តារាងស្ថិតិតាមថ្នាក់</button>
                 <button id="print-grade-roster-btn" class="btn btn-secondary" type="button" hidden><ion-icon name="list-outline" aria-hidden="true"></ion-icon> បោះពុម្ពបញ្ជីតាមកម្រិត</button>
                 <button id="print-simple-class-roster-btn" class="btn btn-ghost" type="button" title="បោះពុម្ពបញ្ជីឈ្មោះសិស្សថ្នាក់ដែលបានជ្រើស តាមទម្រង់សាលា"><ion-icon name="list-outline" aria-hidden="true"></ion-icon> បញ្ជីថ្នាក់នេះ</button>
                 <button id="download-class-report-btn" class="btn btn-ghost" type="button"><ion-icon name="download-outline" aria-hidden="true"></ion-icon> ទាញ Excel</button>
@@ -5403,7 +5405,7 @@
             <strong>វិទ្យាល័យសុខអានព្រៃមេលង</strong>
             <span>ប្រព័ន្ធរដ្ឋបាល និងគ្រប់គ្រងព័ត៌មានសិស្ស</span>
         </div>
-        <span class="footer-version">កំណែ 2.1.91</span>
+        <span class="footer-version">កំណែ 2.1.92</span>
     </footer>
 
 </main><!-- end .app -->
@@ -6533,6 +6535,7 @@
         downloadExcelBtn: document.getElementById("download-excel-btn"),
         downloadSisBtn: document.getElementById("download-sis-btn"),
         downloadGeipBtn: document.getElementById("download-geip-btn"),
+        printClassStatsBtn: document.getElementById("print-class-stats-btn"),
         downloadCsvBtn: document.getElementById("download-csv-btn"),
         deleteAllBtn: document.getElementById("delete-all-btn"),
         transferClassModal: document.getElementById("transfer-class-modal"),
@@ -11040,6 +11043,18 @@
             })}`);
     }
 
+    // «តារាងស្ថិតិសិស្សតាមថ្នាក់ នៅដើមឆ្នាំសិក្សា» for the whole school (all loaded students).
+    function printClassStats() {
+        if (!allStudents.length) { showToast("មិនមានទិន្នន័យសិស្សសម្រាប់ស្ថិតិ", "warning"); return; }
+        if (!window.ClassStatsReport) { showToast("មុខងារស្ថិតិមិនទាន់ផ្ទុក។ សូម Refresh ហើយសាកម្ដងទៀត។", "error"); return; }
+        const year = Number(appSettings.academicYearStart);
+        const report = window.ClassStatsReport;
+        printWindow("តារាងស្ថិតិសិស្សតាមថ្នាក់", `<style>${report.css()}</style>` + report.html(allStudents, {
+            school:window.SchoolDocument?.SCHOOL || "វិទ្យាល័យសុខអានព្រៃមេលង", province:"តាកែវ", place:window.SchoolDocument?.PLACE || "ព្រៃមេលង",
+            academicYear:Number.isInteger(year) ? `${year}-${year + 1}` : "", principal:appSettings.principalName || "", date:new Date()
+        }));
+    }
+
     function printGradeRoster() {
         if (reportMode !== "grade") return;
         const { selected, rows } = selectedClassReport();
@@ -13089,6 +13104,7 @@
         els.downloadExcelBtn?.addEventListener("click",downloadStudentExcel);
         els.downloadSisBtn?.addEventListener("click",downloadSisExcel);
         els.downloadGeipBtn?.addEventListener("click",downloadGeipExcel);
+        els.printClassStatsBtn?.addEventListener("click",printClassStats);
         els.downloadCsvBtn.addEventListener("click",downloadCSV);
         els.reportModeClassBtn?.addEventListener("click", () => { reportMode = "class"; renderClassReport(); });
         els.reportModeGradeBtn?.addEventListener("click", () => { reportMode = "grade"; renderClassReport(); });
