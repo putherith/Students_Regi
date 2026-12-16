@@ -1,4 +1,4 @@
-const CACHE_NAME = "students-registration-web-v2.1.92-class-stats";
+const CACHE_NAME = "students-registration-web-v2.1.93-codex-fixes";
 const APP_SHELL = [
   "./",
   "./index.html",
