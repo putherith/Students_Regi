@@ -5405,7 +5405,7 @@
             <strong>វិទ្យាល័យសុខអានព្រៃមេលង</strong>
             <span>ប្រព័ន្ធរដ្ឋបាល និងគ្រប់គ្រងព័ត៌មានសិស្ស</span>
         </div>
-        <span class="footer-version">កំណែ 2.1.92</span>
+        <span class="footer-version">កំណែ 2.1.93</span>
     </footer>
 
 </main><!-- end .app -->
@@ -6767,7 +6767,9 @@
         }
         const original = String(v).trim();
         const t = latinDigits(original);
-        const m1 = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        // Spreadsheet/database imports may encode a date-only value as midnight ISO datetime.
+        // Read the calendar portion directly so timezone conversion cannot shift the birth date. (from Codex)
+        const m1 = t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/);
         if (m1) return validIsoDate(Number(m1[1]), Number(m1[2]), Number(m1[3])) || original;
         const m2 = t.match(/^(\d{1,2})\s*[-/]\s*([^-/]+?)\s*[-/]\s*(\d{2,4})$/);
         if (m2) {
@@ -8040,6 +8042,13 @@
         return pendingStudentKey(operation.student || {}, operation.studentId);
     }
 
+    // Online but the server refused or failed: say so instead of "offline". (from Codex)
+    function pendingSyncFailureStatus(count) {
+        return navigator.onLine === false
+            ? `រក្សា Offline · រង់ចាំ Sync ${count}`
+            : `Sync បរាជ័យ · រង់ចាំ ${count}`;
+    }
+
     function stageCloudMutation(action, student={}, studentId="", students=null) {
         let operations = loadPendingCloudMutations();
         const identityOnly = ["delete","moveclass"].includes(action);
@@ -8091,7 +8100,7 @@
             try { await hydrateMutationPhotos(operation); }
             catch (error) {
                 lastCloudError = readableCloudError(error);
-                setStatus(`រក្សា Offline · រង់ចាំ Sync ${operations.length}`, "error");
+                setStatus(pendingSyncFailureStatus(operations.length), "error");
                 if (notify) showToast(lastCloudError, "warning");
                 return false;
             }
@@ -8101,7 +8110,7 @@
                 if (!ok && attempt === 0) await new Promise(resolve => setTimeout(resolve, 700));
             }
             if (!ok) {
-                setStatus(`រក្សា Offline · រង់ចាំ Sync ${operations.length}`, "error");
+                setStatus(pendingSyncFailureStatus(operations.length), "error");
                 if (notify) {
                     showToast(`បានរក្សាទុកក្នុងឧបករណ៍ · ${currentStorageName()} មិនទាន់ភ្ជាប់${lastCloudError ? ": " + lastCloudError.slice(0, 55) : ""}`, "warning");
                 }
@@ -13364,7 +13373,7 @@
             if (!hasCloudStorageConfig()) return;
             const queued = loadPendingCloudMutations().length;
             if (queued) {
-                setStatus(`រក្សា Offline · រង់ចាំ Sync ${queued}`, "error");
+                setStatus(navigator.onLine === false ? `រក្សា Offline · រង់ចាំ Sync ${queued}` : `កំពុង Sync · រង់ចាំ ${queued}`, navigator.onLine === false ? "error" : "");
                 queuePendingCloudFlush({ notify:false }).then(ok => {
                     if (ok) loadStudentsFromCloudStorage({ silent:true, keepLocalWhenCloudEmpty:true });
                 });
